@@ -28,6 +28,8 @@ import {
   resolveTimezoneLocation,
 } from './firebase/geolocation';
 import {
+  PlayStartResult,
+  recordPlayStartToFirebase,
   sanitizePilotName,
   submitMatchToFirebase,
   subscribeGlobalStats,
@@ -90,6 +92,19 @@ const CAMERA_MODES: { id: CameraMode; label: string; shortLabel: string }[] = [
   { id: 'third_person', label: 'Chase (3P)', shortLabel: 'Chase' },
   { id: 'pov', label: 'Ship POV', shortLabel: 'POV' },
 ];
+
+function formatFirestoreErrorMessage(err: unknown, fallback: string): string {
+  const raw = err instanceof Error ? err.message : fallback;
+  try {
+    const parsed = JSON.parse(raw) as { error?: string; path?: string };
+    if (parsed && typeof parsed.error === 'string') {
+      return `Analytics sync error (${parsed.path || 'firestore'}): ${parsed.error}`;
+    }
+  } catch {
+    // plain message
+  }
+  return raw || fallback;
+}
 
 function GameShell() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
@@ -154,11 +169,23 @@ function GameShell() {
   const [pendingRun, setPendingRun] = useState<PendingRun | null>(null);
   const [syncingScore, setSyncingScore] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [subscriptionError, setSubscriptionError] = useState<string | null>(null);
+  const [localPlaysCount, setLocalPlaysCount] = useState<number>(() => {
+    try {
+      return Math.max(0, parseInt(localStorage.getItem('voxel_invaders_local_plays') || '0', 10) || 0);
+    } catch {
+      return 0;
+    }
+  });
 
   // Refs for latest values inside callbacks
   const userRef = useRef<User | null>(null);
   const pilotNameRef = useRef(pilotName);
   const locationRef = useRef(playerLocation);
+  const locationDetectPromiseRef = useRef<Promise<GeoLocationInfo> | null>(null);
+  const matchPlayLoggedRef = useRef(false);
+  const userPlayLoggedRef = useRef(false);
+  const playStartPromiseRef = useRef<Promise<PlayStartResult> | null>(null);
   const initialShipConfigRef = useRef<{
     shipType: PlayerShipType;
     colorId: PlayerColorId;
@@ -199,8 +226,13 @@ function GameShell() {
   // Detect player location cleanly on mount
   useEffect(() => {
     let active = true;
-    detectPlayerLocation().then((loc) => {
-      if (active) setPlayerLocation(loc);
+    const detectPromise = detectPlayerLocation();
+    locationDetectPromiseRef.current = detectPromise;
+    detectPromise.then((loc) => {
+      if (active) {
+        locationRef.current = loc;
+        setPlayerLocation(loc);
+      }
     });
     return () => {
       active = false;
@@ -224,8 +256,10 @@ function GameShell() {
   // Real-time Firestore subscriptions once auth state resolves
   useEffect(() => {
     if (!authReady) return;
+    setSubscriptionError(null);
     const handleSubError = (err: Error) => {
       console.warn('Firestore subscription notice:', err.message);
+      setSubscriptionError(formatFirestoreErrorMessage(err, 'Unable to read live analytics.'));
     };
 
     const unsubGlobal = subscribeGlobalStats(setGlobalStats, handleSubError);
@@ -247,6 +281,12 @@ function GameShell() {
       setSyncingScore(true);
       setSyncError(null);
       try {
+        if (playStartPromiseRef.current) {
+          await playStartPromiseRef.current.catch(() => ({
+            globalLogged: false,
+            userLogged: false,
+          }));
+        }
         await submitMatchToFirebase({
           pilotName: pilotNameRef.current,
           score: run.score,
@@ -254,11 +294,14 @@ function GameShell() {
           kills: run.kills,
           maxCombo: run.maxCombo,
           location: locationRef.current,
+          countPlay: !matchPlayLoggedRef.current,
+          countUserPlay: !userPlayLoggedRef.current,
         });
+        matchPlayLoggedRef.current = true;
+        userPlayLoggedRef.current = true;
         setPendingRun({ ...run, synced: true });
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Could not sync score.';
-        setSyncError(msg);
+        setSyncError(formatFirestoreErrorMessage(err, 'Could not sync score.'));
       } finally {
         setSyncingScore(false);
       }
@@ -311,6 +354,45 @@ function GameShell() {
     }
   }, [hud.cameraMode]);
 
+  const handleStartGame = useCallback(() => {
+    setPendingRun(null);
+    setSyncError(null);
+    matchPlayLoggedRef.current = false;
+    userPlayLoggedRef.current = false;
+    setLocalPlaysCount((prev) => {
+      const next = prev + 1;
+      try {
+        localStorage.setItem('voxel_invaders_local_plays', String(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+    engineRef.current?.startNewGame();
+
+    const logStart = async (): Promise<PlayStartResult> => {
+      if (locationDetectPromiseRef.current) {
+        await Promise.race([
+          locationDetectPromiseRef.current.catch(() => locationRef.current),
+          new Promise<void>((resolve) => setTimeout(resolve, 900)),
+        ]);
+      }
+      const res = await recordPlayStartToFirebase({
+        pilotName: pilotNameRef.current,
+        location: locationRef.current,
+      });
+      if (res.globalLogged) matchPlayLoggedRef.current = true;
+      if (res.userLogged) userPlayLoggedRef.current = true;
+      return res;
+    };
+
+    const promise = logStart().catch((err) => {
+      setSyncError(formatFirestoreErrorMessage(err, 'Could not log play telemetry.'));
+      return { globalLogged: false, userLogged: false };
+    });
+    playStartPromiseRef.current = promise;
+  }, []);
+
   // Title screen keyboard shortcut (Enter or Space to start)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -322,32 +404,25 @@ function GameShell() {
       }
       if (hud.phase === 'title' && (e.code === 'Enter' || e.code === 'Space')) {
         e.preventDefault();
-        setPendingRun(null);
-        setSyncError(null);
-        engineRef.current?.startNewGame();
+        handleStartGame();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [hud.phase, leaderboardOpen]);
-
-  const handleStartGame = () => {
-    setPendingRun(null);
-    setSyncError(null);
-    engineRef.current?.startNewGame();
-  };
+  }, [hud.phase, leaderboardOpen, handleStartGame]);
 
   const handleSignIn = async () => {
     setSyncError(null);
     try {
       const result = await signInWithPopup(auth, googleProvider);
-      if (result.user && pendingRun && !pendingRun.synced) {
+      if (result.user) {
         userRef.current = result.user;
-        await syncRun(pendingRun);
+        if (pendingRun && !pendingRun.synced) {
+          await syncRun(pendingRun);
+        }
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Google sign-in failed.';
-      setSyncError(msg);
+      setSyncError(formatFirestoreErrorMessage(err, 'Google sign-in failed.'));
     }
   };
 
@@ -1082,7 +1157,7 @@ function GameShell() {
               ) : (
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                   <span className="text-slate-300">
-                    Sign in to publish your score and log your location to worldwide plays.
+                    Play count &amp; location logged globally. Sign in to publish your score.
                   </span>
                   <button
                     type="button"
@@ -1141,6 +1216,8 @@ function GameShell() {
         pilotName={pilotName}
         onPilotNameChange={(v) => setPilotName(v.slice(0, 24))}
         syncError={syncError}
+        subscriptionError={subscriptionError}
+        localPlaysCount={localPlaysCount}
       />
     </div>
   );

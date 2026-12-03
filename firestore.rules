@@ -136,7 +136,7 @@ service cloud.firestore {
       allow get: if docId == 'connection';
     }
 
-    // Global Leaderboard
+    // Global Leaderboard (Verified users only)
     match /scores/{scoreId} {
       allow get: if isValidId(scoreId) && (resource == null || existing().isPublic == true);
       allow list: if resource.data.isPublic == true;
@@ -151,52 +151,112 @@ service cloud.firestore {
         && existing().userId == request.auth.uid;
     }
 
-    // Worldwide Aggregate Stats
+    // Worldwide Aggregate Stats (Play counts + location open to guest/verified; score/wave updates require verified)
     match /globalStats/{statId} {
       allow get: if isValidId(statId) && (resource == null || existing().isPublic == true);
       allow list: if resource.data.isPublic == true;
-      allow create: if isVerified()
-        && statId == 'worldwide'
+      allow create: if statId == 'worldwide'
         && isValidGlobalStats(incoming())
         && incoming().totalPlays == 1
-        && incoming().updatedAt == request.time;
-      allow update: if isVerified()
-        && statId == 'worldwide'
+        && incoming().updatedAt == request.time
+        && (
+          isVerified()
+          || (
+            incoming().totalScoreAccumulated == 0
+            && incoming().highestWave == 1
+            && incoming().lastPilot == 'Guest'
+          )
+        );
+      allow update: if statId == 'worldwide'
         && isValidGlobalStats(incoming())
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'totalPlays', 'totalScoreAccumulated', 'highestWave', 'lastLocation', 'lastPilot', 'updatedAt'
-        ])
-        && incoming().totalPlays == existing().totalPlays + 1
-        && incoming().totalScoreAccumulated >= existing().totalScoreAccumulated
-        && incoming().highestWave >= existing().highestWave
-        && incoming().isPublic == existing().isPublic
-        && incoming().updatedAt == request.time;
+        && (
+          // Action 1: Play-start telemetry (guest or verified) — +1 totalPlays + location only
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'totalPlays', 'lastLocation', 'lastPilot', 'updatedAt'
+            ])
+            && incoming().totalPlays == existing().totalPlays + 1
+            && incoming().totalScoreAccumulated == existing().totalScoreAccumulated
+            && incoming().highestWave == existing().highestWave
+            && incoming().isPublic == existing().isPublic
+            && incoming().updatedAt == request.time
+            && (isVerified() || incoming().lastPilot == 'Guest')
+          ) || (
+            // Action 2: Verified match-end when play count was not logged at start
+            isVerified()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'totalPlays', 'totalScoreAccumulated', 'highestWave', 'lastLocation', 'lastPilot', 'updatedAt'
+            ])
+            && incoming().totalPlays == existing().totalPlays + 1
+            && incoming().totalScoreAccumulated >= existing().totalScoreAccumulated
+            && incoming().highestWave >= existing().highestWave
+            && incoming().isPublic == existing().isPublic
+            && incoming().updatedAt == request.time
+          ) || (
+            // Action 3: Verified match-end score/wave update after play count already logged
+            isVerified()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'totalScoreAccumulated', 'highestWave', 'lastLocation', 'lastPilot', 'updatedAt'
+            ])
+            && incoming().totalPlays == existing().totalPlays
+            && incoming().totalScoreAccumulated >= existing().totalScoreAccumulated
+            && incoming().highestWave >= existing().highestWave
+            && incoming().isPublic == existing().isPublic
+            && incoming().updatedAt == request.time
+          )
+        );
     }
 
-    // Location Analytics Stats
+    // Location Analytics Stats (Play counts + location open to guest/verified; bestScore updates require verified)
     match /locationStats/{locationId} {
       allow get: if isValidId(locationId) && (resource == null || existing().isPublic == true);
       allow list: if resource.data.isPublic == true;
-      allow create: if isVerified()
-        && isValidId(locationId)
+      allow create: if isValidId(locationId)
         && isValidLocationStat(incoming())
         && incoming().locationKey == locationId
         && incoming().plays == 1
-        && incoming().updatedAt == request.time;
-      allow update: if isVerified()
-        && isValidId(locationId)
+        && incoming().updatedAt == request.time
+        && (isVerified() || incoming().bestScore == 0);
+      allow update: if isValidId(locationId)
         && isValidLocationStat(incoming())
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'plays', 'bestScore', 'updatedAt'
-        ])
-        && incoming().plays == existing().plays + 1
-        && incoming().bestScore >= existing().bestScore
-        && incoming().locationKey == existing().locationKey
-        && incoming().isPublic == existing().isPublic
-        && incoming().updatedAt == request.time;
+        && (
+          // Action 1: Play-start count increment (guest or verified) — +1 plays only
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'plays', 'updatedAt'
+            ])
+            && incoming().plays == existing().plays + 1
+            && incoming().bestScore == existing().bestScore
+            && incoming().locationKey == existing().locationKey
+            && incoming().isPublic == existing().isPublic
+            && incoming().updatedAt == request.time
+          ) || (
+            // Action 2: Verified match-end with +1 plays and optional bestScore increase
+            isVerified()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'plays', 'bestScore', 'updatedAt'
+            ])
+            && incoming().plays == existing().plays + 1
+            && incoming().bestScore >= existing().bestScore
+            && incoming().locationKey == existing().locationKey
+            && incoming().isPublic == existing().isPublic
+            && incoming().updatedAt == request.time
+          ) || (
+            // Action 3: Verified match-end bestScore update after play count already logged
+            isVerified()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'bestScore', 'updatedAt'
+            ])
+            && incoming().plays == existing().plays
+            && incoming().bestScore >= existing().bestScore
+            && incoming().locationKey == existing().locationKey
+            && incoming().isPublic == existing().isPublic
+            && incoming().updatedAt == request.time
+          )
+        );
     }
 
-    // Recent Play Events Feed
+    // Recent Play Events Feed (Verified users only)
     match /playEvents/{eventId} {
       allow get: if isValidId(eventId) && (resource == null || existing().isPublic == true);
       allow list: if resource.data.isPublic == true;
@@ -208,7 +268,7 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // Private Pilot Profiles
+    // Private Pilot Profiles (Verified owner only)
     match /users/{userId} {
       allow get: if isVerified() && isValidId(userId) && request.auth.uid == userId;
       allow list: if isVerified() && resource.data.userId == request.auth.uid;

@@ -24,6 +24,8 @@ interface LeaderboardModalProps {
   pilotName: string;
   onPilotNameChange: (name: string) => void;
   syncError: string | null;
+  subscriptionError?: string | null;
+  localPlaysCount?: number;
 }
 
 export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
@@ -41,6 +43,8 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   pilotName,
   onPilotNameChange,
   syncError,
+  subscriptionError,
+  localPlaysCount = 0,
 }) => {
   const [tab, setTab] = useState<'scores' | 'locations'>('scores');
 
@@ -48,6 +52,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
 
   const totalPlays = globalStats?.totalPlays ?? 0;
   const highestWave = globalStats?.highestWave ?? 1;
+  const totalScoreAccumulated = globalStats?.totalScoreAccumulated ?? 0;
   const totalRegions = locationStats.length;
 
   return (
@@ -80,27 +85,60 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
 
         {/* Scrollable body */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+          {subscriptionError && (
+            <div className="text-xs text-rose-300 bg-rose-950/50 border border-rose-800/70 rounded-lg px-3 py-2">
+              {subscriptionError}
+            </div>
+          )}
+
           {/* Worldwide Metrics Strip */}
-          <div className="grid grid-cols-3 gap-3">
-            <div className="bg-[#060a18] border border-slate-800 rounded-xl p-3 sm:p-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="bg-[#060a18] border border-slate-800 rounded-xl p-3 sm:p-3.5">
               <div className="text-xs text-slate-400">Plays Worldwide</div>
               <div className="font-mono-num text-xl sm:text-2xl font-bold text-cyan-400 mt-1">
                 {totalPlays.toLocaleString()}
               </div>
+              {localPlaysCount > 0 && (
+                <div className="text-[10px] text-slate-500 mt-0.5 font-mono-num">
+                  Your device: {localPlaysCount}
+                </div>
+              )}
             </div>
-            <div className="bg-[#060a18] border border-slate-800 rounded-xl p-3 sm:p-4">
+            <div className="bg-[#060a18] border border-slate-800 rounded-xl p-3 sm:p-3.5">
               <div className="text-xs text-slate-400">Active Regions</div>
               <div className="font-mono-num text-xl sm:text-2xl font-bold text-slate-100 mt-1">
                 {totalRegions.toLocaleString()}
               </div>
             </div>
-            <div className="bg-[#060a18] border border-slate-800 rounded-xl p-3 sm:p-4">
+            <div className="bg-[#060a18] border border-slate-800 rounded-xl p-3 sm:p-3.5">
               <div className="text-xs text-slate-400">Peak Global Wave</div>
               <div className="font-mono-num text-xl sm:text-2xl font-bold text-amber-400 mt-1">
                 {highestWave}
               </div>
             </div>
+            <div className="bg-[#060a18] border border-slate-800 rounded-xl p-3 sm:p-3.5">
+              <div className="text-xs text-slate-400">Global Score Sum</div>
+              <div className="font-mono-num text-lg sm:text-xl font-bold text-emerald-400 mt-1 truncate">
+                {totalScoreAccumulated.toLocaleString()}
+              </div>
+            </div>
           </div>
+
+          {globalStats?.lastLocation && (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 bg-[#060a18] border border-slate-800/80 rounded-xl px-3.5 py-2">
+              <span>
+                Latest Global Play:{' '}
+                <strong className="text-slate-200">{globalStats.lastPilot || 'Pilot'}</strong>{' '}
+                from{' '}
+                <strong className="text-cyan-300">{globalStats.lastLocation}</strong>
+              </span>
+              {!isSignedIn && (
+                <span className="text-amber-300">
+                  All play counts &amp; locations tracked · Sign in to save scores
+                </span>
+              )}
+            </div>
+          )}
 
           {/* Interactive World Map */}
           <WorldLocationMap

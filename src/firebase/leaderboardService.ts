@@ -24,9 +24,17 @@ export function sanitizePilotName(name: string): string {
   return trimmed.length > 0 ? trimmed : 'Pilot';
 }
 
-function generateDocId(prefix: string): string {
-  const rand = Math.random().toString(36).slice(2, 10);
-  return `${prefix}_${Date.now()}_${rand}`.replace(/[^a-zA-Z0-9_-]/g, '');
+function generateInvertedScoreId(scoreInt: number): string {
+  const invScore = String(Math.max(0, 10000000 - scoreInt)).padStart(8, '0');
+  const invTs = String(Math.max(0, 9999999999999 - Date.now())).padStart(13, '0');
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `sc_${invScore}_${invTs}_${rand}`.replace(/[^a-zA-Z0-9_-]/g, '');
+}
+
+function generateInvertedEventId(): string {
+  const invTs = String(Math.max(0, 9999999999999 - Date.now())).padStart(13, '0');
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `ev_${invTs}_${rand}`.replace(/[^a-zA-Z0-9_-]/g, '');
 }
 
 export function subscribeGlobalStats(
@@ -110,7 +118,7 @@ export function subscribeLocationStats(
   const q = query(
     collection(db, 'locationStats'),
     where('isPublic', '==', true),
-    limit(100)
+    limit(250)
   );
   return onSnapshot(
     q,
@@ -178,6 +186,106 @@ export function subscribeRecentPlayEvents(
   );
 }
 
+export interface PlayStartResult {
+  globalLogged: boolean;
+  userLogged: boolean;
+}
+
+/**
+ * Logs a play start immediately into worldwide + regional analytics for all players (guest or signed-in).
+ * Signed-in verified pilots also increment their personal profile play count.
+ */
+export async function recordPlayStartToFirebase(params: {
+  pilotName: string;
+  location: GeoLocationInfo;
+}): Promise<PlayStartResult> {
+  const user = auth.currentUser;
+  const isVerifiedUser = Boolean(user && user.emailVerified);
+  const pilotLabel = isVerifiedUser ? sanitizePilotName(params.pilotName) : 'Guest';
+  const safeGeo = sanitizeGeoInfo(params.location);
+
+  const globalRef = doc(db, 'globalStats', 'worldwide');
+  const locRef = doc(db, 'locationStats', safeGeo.locationKey);
+  const userRef = isVerifiedUser && user ? doc(db, 'users', user.uid) : null;
+
+  try {
+    await runTransaction(db, async (tx) => {
+      const [globalSnap, locSnap, userSnap] = await Promise.all([
+        tx.get(globalRef),
+        tx.get(locRef),
+        userRef ? tx.get(userRef) : Promise.resolve(null),
+      ]);
+
+      const lastLocLabel = `${safeGeo.city}, ${safeGeo.countryCode}`.slice(0, 80);
+
+      if (!globalSnap.exists()) {
+        tx.set(globalRef, {
+          totalPlays: 1,
+          totalScoreAccumulated: 0,
+          highestWave: 1,
+          lastLocation: lastLocLabel,
+          lastPilot: pilotLabel,
+          isPublic: true,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        const g = globalSnap.data();
+        tx.update(globalRef, {
+          totalPlays: Number(g.totalPlays || 0) + 1,
+          lastLocation: lastLocLabel,
+          lastPilot: pilotLabel,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      if (!locSnap.exists()) {
+        tx.set(locRef, {
+          locationKey: safeGeo.locationKey,
+          country: safeGeo.country,
+          countryCode: safeGeo.countryCode,
+          city: safeGeo.city,
+          lat: safeGeo.lat,
+          lng: safeGeo.lng,
+          plays: 1,
+          bestScore: 0,
+          isPublic: true,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        const l = locSnap.data();
+        tx.update(locRef, {
+          plays: Number(l.plays || 0) + 1,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      if (userRef && isVerifiedUser && user) {
+        if (!userSnap || !userSnap.exists()) {
+          tx.set(userRef, {
+            userId: user.uid,
+            pilotName: pilotLabel,
+            bestScore: 0,
+            bestWave: 1,
+            totalPlays: 1,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          const u = userSnap.data();
+          tx.update(userRef, {
+            pilotName: pilotLabel,
+            totalPlays: Number(u.totalPlays || 0) + 1,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+    });
+    return { globalLogged: true, userLogged: isVerifiedUser };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'globalStats/locationStats');
+  }
+}
+
 export async function submitMatchToFirebase(params: {
   pilotName: string;
   score: number;
@@ -185,12 +293,17 @@ export async function submitMatchToFirebase(params: {
   kills: number;
   maxCombo: number;
   location: GeoLocationInfo;
+  countPlay?: boolean;
+  countUserPlay?: boolean;
 }): Promise<void> {
   const user = auth.currentUser;
   if (!user || !user.emailVerified) {
     throw new Error('Sign in with a verified Google account to sync scores globally.');
   }
 
+  const shouldCountPlay = params.countPlay !== false;
+  const shouldCountUserPlay =
+    params.countUserPlay !== undefined ? params.countUserPlay : shouldCountPlay;
   const safePilot = sanitizePilotName(params.pilotName);
   const safeGeo = sanitizeGeoInfo(params.location);
   const scoreInt = Math.min(10000000, Math.max(0, Math.floor(params.score)));
@@ -198,8 +311,8 @@ export async function submitMatchToFirebase(params: {
   const killsInt = Math.min(100000, Math.max(0, Math.floor(params.kills)));
   const comboInt = Math.min(99, Math.max(1, Math.floor(params.maxCombo)));
 
-  const scoreId = generateDocId('sc');
-  const eventId = generateDocId('ev');
+  const scoreId = generateInvertedScoreId(scoreInt);
+  const eventId = generateInvertedEventId();
 
   const globalRef = doc(db, 'globalStats', 'worldwide');
   const locRef = doc(db, 'locationStats', safeGeo.locationKey);
@@ -230,14 +343,17 @@ export async function submitMatchToFirebase(params: {
         });
       } else {
         const g = globalSnap.data();
-        tx.update(globalRef, {
-          totalPlays: Number(g.totalPlays || 0) + 1,
+        const globalUpdate: Record<string, unknown> = {
           totalScoreAccumulated: Number(g.totalScoreAccumulated || 0) + scoreInt,
           highestWave: Math.max(Number(g.highestWave || 1), waveInt),
           lastLocation: lastLocLabel,
           lastPilot: safePilot,
           updatedAt: serverTimestamp(),
-        });
+        };
+        if (shouldCountPlay) {
+          globalUpdate.totalPlays = Number(g.totalPlays || 0) + 1;
+        }
+        tx.update(globalRef, globalUpdate);
       }
 
       // 2. Update or create locationStats/{locationKey}
@@ -256,11 +372,14 @@ export async function submitMatchToFirebase(params: {
         });
       } else {
         const l = locSnap.data();
-        tx.update(locRef, {
-          plays: Number(l.plays || 0) + 1,
+        const locUpdate: Record<string, unknown> = {
           bestScore: Math.max(Number(l.bestScore || 0), scoreInt),
           updatedAt: serverTimestamp(),
-        });
+        };
+        if (shouldCountPlay) {
+          locUpdate.plays = Number(l.plays || 0) + 1;
+        }
+        tx.update(locRef, locUpdate);
       }
 
       // 3. Update or create user profile
@@ -280,7 +399,7 @@ export async function submitMatchToFirebase(params: {
           pilotName: safePilot,
           bestScore: Math.max(Number(u.bestScore || 0), scoreInt),
           bestWave: Math.max(Number(u.bestWave || 1), waveInt),
-          totalPlays: Number(u.totalPlays || 0) + 1,
+          totalPlays: Number(u.totalPlays || 0) + (shouldCountUserPlay ? 1 : 0),
           updatedAt: serverTimestamp(),
         });
       }
