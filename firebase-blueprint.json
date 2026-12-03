@@ -1,0 +1,370 @@
+{
+  "entities": {
+    "ScoreEntry": {
+      "title": "ScoreEntry",
+      "description": "A verified public high score entry from a completed Voxel Invaders match.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated pilot UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "pilotName": {
+          "type": "string",
+          "description": "Display callsign for the leaderboard.",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "score": {
+          "type": "integer",
+          "description": "Final match score."
+        },
+        "wave": {
+          "type": "integer",
+          "description": "Highest wave reached in the run."
+        },
+        "kills": {
+          "type": "integer",
+          "description": "Total invaders destroyed."
+        },
+        "maxCombo": {
+          "type": "integer",
+          "description": "Peak combo multiplier achieved."
+        },
+        "country": {
+          "type": "string",
+          "description": "Resolved country name.",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "countryCode": {
+          "type": "string",
+          "description": "ISO country code.",
+          "minLength": 2,
+          "maxLength": 3,
+          "pattern": "^[A-Z]{2,3}$"
+        },
+        "city": {
+          "type": "string",
+          "description": "Resolved city or region name.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "lat": {
+          "type": "number",
+          "description": "Approximate latitude for global map plotting."
+        },
+        "lng": {
+          "type": "number",
+          "description": "Approximate longitude for global map plotting."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Indicates record is visible on the public global leaderboard."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of score submission."
+        }
+      },
+      "required": [
+        "userId",
+        "pilotName",
+        "score",
+        "wave",
+        "kills",
+        "maxCombo",
+        "country",
+        "countryCode",
+        "city",
+        "lat",
+        "lng",
+        "isPublic",
+        "createdAt"
+      ]
+    },
+    "GlobalStats": {
+      "title": "GlobalStats",
+      "description": "Aggregated worldwide play count and global peak telemetry.",
+      "type": "object",
+      "properties": {
+        "totalPlays": {
+          "type": "integer",
+          "description": "Total number of recorded plays worldwide."
+        },
+        "totalScoreAccumulated": {
+          "type": "integer",
+          "description": "Cumulative score across all recorded plays."
+        },
+        "highestWave": {
+          "type": "integer",
+          "description": "Highest wave ever reached globally."
+        },
+        "lastLocation": {
+          "type": "string",
+          "description": "Most recent play location label.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "lastPilot": {
+          "type": "string",
+          "description": "Most recent pilot callsign.",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Public visibility marker."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update."
+        }
+      },
+      "required": [
+        "totalPlays",
+        "totalScoreAccumulated",
+        "highestWave",
+        "lastLocation",
+        "lastPilot",
+        "isPublic",
+        "updatedAt"
+      ]
+    },
+    "LocationStat": {
+      "title": "LocationStat",
+      "description": "Worldwide play count aggregated per city/country region.",
+      "type": "object",
+      "properties": {
+        "locationKey": {
+          "type": "string",
+          "description": "Sanitized location identifier matching document ID.",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "country": {
+          "type": "string",
+          "description": "Country name.",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "countryCode": {
+          "type": "string",
+          "description": "ISO country code.",
+          "minLength": 2,
+          "maxLength": 3,
+          "pattern": "^[A-Z]{2,3}$"
+        },
+        "city": {
+          "type": "string",
+          "description": "City or region name.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "lat": {
+          "type": "number",
+          "description": "Approximate latitude."
+        },
+        "lng": {
+          "type": "number",
+          "description": "Approximate longitude."
+        },
+        "plays": {
+          "type": "integer",
+          "description": "Total plays recorded from this location."
+        },
+        "bestScore": {
+          "type": "integer",
+          "description": "Highest score recorded from this location."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Public visibility marker."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest play."
+        }
+      },
+      "required": [
+        "locationKey",
+        "country",
+        "countryCode",
+        "city",
+        "lat",
+        "lng",
+        "plays",
+        "bestScore",
+        "isPublic",
+        "updatedAt"
+      ]
+    },
+    "PlayEvent": {
+      "title": "PlayEvent",
+      "description": "Individual match completion event for real-time worldwide location feed.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated pilot UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "pilotName": {
+          "type": "string",
+          "description": "Pilot callsign.",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "country": {
+          "type": "string",
+          "description": "Country name.",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "countryCode": {
+          "type": "string",
+          "description": "ISO country code.",
+          "minLength": 2,
+          "maxLength": 3,
+          "pattern": "^[A-Z]{2,3}$"
+        },
+        "city": {
+          "type": "string",
+          "description": "City or region name.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "lat": {
+          "type": "number",
+          "description": "Approximate latitude."
+        },
+        "lng": {
+          "type": "number",
+          "description": "Approximate longitude."
+        },
+        "score": {
+          "type": "integer",
+          "description": "Match score."
+        },
+        "wave": {
+          "type": "integer",
+          "description": "Wave reached."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Public visibility marker."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp."
+        }
+      },
+      "required": [
+        "userId",
+        "pilotName",
+        "country",
+        "countryCode",
+        "city",
+        "lat",
+        "lng",
+        "score",
+        "wave",
+        "isPublic",
+        "createdAt"
+      ]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private pilot profile storing personal stats and preferred callsign.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner UID matching document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "pilotName": {
+          "type": "string",
+          "description": "Pilot callsign.",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "bestScore": {
+          "type": "integer",
+          "description": "Personal best score."
+        },
+        "bestWave": {
+          "type": "integer",
+          "description": "Personal highest wave."
+        },
+        "totalPlays": {
+          "type": "integer",
+          "description": "Personal completed match count."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Account profile creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last profile update timestamp."
+        }
+      },
+      "required": [
+        "userId",
+        "pilotName",
+        "bestScore",
+        "bestWave",
+        "totalPlays",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/scores/{scoreId}": {
+      "schema": {
+        "$ref": "#/entities/ScoreEntry"
+      },
+      "description": "Global persistent leaderboard entries."
+    },
+    "/globalStats/{statId}": {
+      "schema": {
+        "$ref": "#/entities/GlobalStats"
+      },
+      "description": "Worldwide total plays and global peak telemetry summary (document id: worldwide)."
+    },
+    "/locationStats/{locationId}": {
+      "schema": {
+        "$ref": "#/entities/LocationStat"
+      },
+      "description": "Worldwide play counts and top scores aggregated by location."
+    },
+    "/playEvents/{eventId}": {
+      "schema": {
+        "$ref": "#/entities/PlayEvent"
+      },
+      "description": "Recent worldwide play events with city/country telemetry."
+    },
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Owner-restricted pilot profile records."
+    }
+  }
+}

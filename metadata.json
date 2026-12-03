@@ -1,0 +1,6 @@
+{
+  "name": "Voxel Invaders",
+  "description": "Fast-paced 3D voxel space invaders arcade game with progressive enemy waves, power-ups, and real-time global leaderboard and worldwide play location analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,235 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidCoord(lat, lng) {
+      return (lat is float || lat is int) && lat >= -90 && lat <= 90
+        && (lng is float || lng is int) && lng >= -180 && lng <= 180;
+    }
+
+    function isValidScoreEntry(data) {
+      return data.keys().hasAll([
+          'userId', 'pilotName', 'score', 'wave', 'kills', 'maxCombo',
+          'country', 'countryCode', 'city', 'lat', 'lng', 'isPublic', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'pilotName', 'score', 'wave', 'kills', 'maxCombo',
+          'country', 'countryCode', 'city', 'lat', 'lng', 'isPublic', 'createdAt'
+        ])
+        && isValidId(data.userId)
+        && data.pilotName is string && data.pilotName.size() >= 1 && data.pilotName.size() <= 24
+        && data.score is int && data.score >= 0 && data.score <= 10000000
+        && data.wave is int && data.wave >= 1 && data.wave <= 999
+        && data.kills is int && data.kills >= 0 && data.kills <= 100000
+        && data.maxCombo is int && data.maxCombo >= 1 && data.maxCombo <= 99
+        && data.country is string && data.country.size() >= 2 && data.country.size() <= 64
+        && data.countryCode is string && data.countryCode.size() >= 2 && data.countryCode.size() <= 3 && data.countryCode.matches('^[A-Z]{2,3}$')
+        && data.city is string && data.city.size() >= 1 && data.city.size() <= 64
+        && isValidCoord(data.lat, data.lng)
+        && data.isPublic is bool && data.isPublic == true
+        && data.createdAt is timestamp;
+    }
+
+    function isValidGlobalStats(data) {
+      return data.keys().hasAll([
+          'totalPlays', 'totalScoreAccumulated', 'highestWave',
+          'lastLocation', 'lastPilot', 'isPublic', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'totalPlays', 'totalScoreAccumulated', 'highestWave',
+          'lastLocation', 'lastPilot', 'isPublic', 'updatedAt'
+        ])
+        && data.totalPlays is int && data.totalPlays >= 1 && data.totalPlays <= 1000000000
+        && data.totalScoreAccumulated is int && data.totalScoreAccumulated >= 0 && data.totalScoreAccumulated <= 100000000000
+        && data.highestWave is int && data.highestWave >= 1 && data.highestWave <= 999
+        && data.lastLocation is string && data.lastLocation.size() >= 1 && data.lastLocation.size() <= 80
+        && data.lastPilot is string && data.lastPilot.size() >= 1 && data.lastPilot.size() <= 24
+        && data.isPublic is bool && data.isPublic == true
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLocationStat(data) {
+      return data.keys().hasAll([
+          'locationKey', 'country', 'countryCode', 'city',
+          'lat', 'lng', 'plays', 'bestScore', 'isPublic', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'locationKey', 'country', 'countryCode', 'city',
+          'lat', 'lng', 'plays', 'bestScore', 'isPublic', 'updatedAt'
+        ])
+        && data.locationKey is string && data.locationKey.size() >= 2 && data.locationKey.size() <= 64 && data.locationKey.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.country is string && data.country.size() >= 2 && data.country.size() <= 64
+        && data.countryCode is string && data.countryCode.size() >= 2 && data.countryCode.size() <= 3 && data.countryCode.matches('^[A-Z]{2,3}$')
+        && data.city is string && data.city.size() >= 1 && data.city.size() <= 64
+        && isValidCoord(data.lat, data.lng)
+        && data.plays is int && data.plays >= 1 && data.plays <= 1000000000
+        && data.bestScore is int && data.bestScore >= 0 && data.bestScore <= 10000000
+        && data.isPublic is bool && data.isPublic == true
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlayEvent(data) {
+      return data.keys().hasAll([
+          'userId', 'pilotName', 'country', 'countryCode', 'city',
+          'lat', 'lng', 'score', 'wave', 'isPublic', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'pilotName', 'country', 'countryCode', 'city',
+          'lat', 'lng', 'score', 'wave', 'isPublic', 'createdAt'
+        ])
+        && isValidId(data.userId)
+        && data.pilotName is string && data.pilotName.size() >= 1 && data.pilotName.size() <= 24
+        && data.country is string && data.country.size() >= 2 && data.country.size() <= 64
+        && data.countryCode is string && data.countryCode.size() >= 2 && data.countryCode.size() <= 3 && data.countryCode.matches('^[A-Z]{2,3}$')
+        && data.city is string && data.city.size() >= 1 && data.city.size() <= 64
+        && isValidCoord(data.lat, data.lng)
+        && data.score is int && data.score >= 0 && data.score <= 10000000
+        && data.wave is int && data.wave >= 1 && data.wave <= 999
+        && data.isPublic is bool && data.isPublic == true
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'userId', 'pilotName', 'bestScore', 'bestWave', 'totalPlays', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'pilotName', 'bestScore', 'bestWave', 'totalPlays', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.pilotName is string && data.pilotName.size() >= 1 && data.pilotName.size() <= 24
+        && data.bestScore is int && data.bestScore >= 0 && data.bestScore <= 10000000
+        && data.bestWave is int && data.bestWave >= 0 && data.bestWave <= 999
+        && data.totalPlays is int && data.totalPlays >= 0 && data.totalPlays <= 1000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Connection check document (read-only)
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+    }
+
+    // Global Leaderboard
+    match /scores/{scoreId} {
+      allow get: if isValidId(scoreId) && (resource == null || existing().isPublic == true);
+      allow list: if resource.data.isPublic == true;
+      allow create: if isVerified()
+        && isValidId(scoreId)
+        && isValidScoreEntry(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerified()
+        && isValidId(scoreId)
+        && existing().userId == request.auth.uid;
+    }
+
+    // Worldwide Aggregate Stats
+    match /globalStats/{statId} {
+      allow get: if isValidId(statId) && (resource == null || existing().isPublic == true);
+      allow list: if resource.data.isPublic == true;
+      allow create: if isVerified()
+        && statId == 'worldwide'
+        && isValidGlobalStats(incoming())
+        && incoming().totalPlays == 1
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && statId == 'worldwide'
+        && isValidGlobalStats(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'totalPlays', 'totalScoreAccumulated', 'highestWave', 'lastLocation', 'lastPilot', 'updatedAt'
+        ])
+        && incoming().totalPlays == existing().totalPlays + 1
+        && incoming().totalScoreAccumulated >= existing().totalScoreAccumulated
+        && incoming().highestWave >= existing().highestWave
+        && incoming().isPublic == existing().isPublic
+        && incoming().updatedAt == request.time;
+    }
+
+    // Location Analytics Stats
+    match /locationStats/{locationId} {
+      allow get: if isValidId(locationId) && (resource == null || existing().isPublic == true);
+      allow list: if resource.data.isPublic == true;
+      allow create: if isVerified()
+        && isValidId(locationId)
+        && isValidLocationStat(incoming())
+        && incoming().locationKey == locationId
+        && incoming().plays == 1
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(locationId)
+        && isValidLocationStat(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'plays', 'bestScore', 'updatedAt'
+        ])
+        && incoming().plays == existing().plays + 1
+        && incoming().bestScore >= existing().bestScore
+        && incoming().locationKey == existing().locationKey
+        && incoming().isPublic == existing().isPublic
+        && incoming().updatedAt == request.time;
+    }
+
+    // Recent Play Events Feed
+    match /playEvents/{eventId} {
+      allow get: if isValidId(eventId) && (resource == null || existing().isPublic == true);
+      allow list: if resource.data.isPublic == true;
+      allow create: if isVerified()
+        && isValidId(eventId)
+        && isValidPlayEvent(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // Private Pilot Profiles
+    match /users/{userId} {
+      allow get: if isVerified() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if isVerified() && resource.data.userId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'pilotName', 'bestScore', 'bestWave', 'totalPlays', 'updatedAt'
+        ])
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().totalPlays >= existing().totalPlays
+        && incoming().updatedAt == request.time;
+    }
+  }
+}
